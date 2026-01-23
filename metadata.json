@@ -1,0 +1,5 @@
+{
+  "name": "FuelFlow Manager",
+  "description": "A comprehensive filling station management system for tracking nozzle sales, tank inventory, supplier purchases, and customer accounts with local storage and CSV export capabilities.",
+  "requestFramePermissions": []
+}
