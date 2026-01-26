@@ -1,7 +1,7 @@
 
 import React, { useState, useMemo } from 'react';
 import { AppData, Nozzle, Account, Sale, Transaction, FuelStation } from '../types';
-import { ShoppingCart, User, Download, PlusCircle, CheckCircle2, Zap, AlertTriangle } from 'lucide-react';
+import { ShoppingCart, User, Download, PlusCircle, CheckCircle2, Zap, AlertTriangle, Trash2, Edit2, X } from 'lucide-react';
 import { storageService } from '../services/storageService';
 
 interface SalesProps {
@@ -11,9 +11,10 @@ interface SalesProps {
 }
 
 const Sales: React.FC<SalesProps> = ({ data, setData, currentStation }) => {
+  const [editingSale, setEditingSale] = useState<Sale | null>(null);
   const [saleForm, setSaleForm] = useState({
     nozzleId: '',
-    customerId: data.accounts.find(a => a.type === 'Customer')?.id || '',
+    customerId: (data.accounts || []).find(a => a.type === 'Customer')?.id || '',
     quantity: 0,
   });
 
@@ -21,193 +22,229 @@ const Sales: React.FC<SalesProps> = ({ data, setData, currentStation }) => {
   const [error, setError] = useState<string | null>(null);
 
   const stationTanks = useMemo(() => 
-    data.tanks.filter(t => t.stationId === currentStation?.id),
+    (data.tanks || []).filter(t => t.stationId === currentStation?.id),
   [data.tanks, currentStation]);
 
   const stationNozzles = useMemo(() => 
-    data.nozzles.filter(n => stationTanks.some(t => t.id === n.tankId)),
+    (data.nozzles || []).filter(n => stationTanks.some(t => t.id === n.tankId)),
   [data.nozzles, stationTanks]);
 
   const selectedNozzle = data.nozzles.find(n => n.id === saleForm.nozzleId);
   const selectedTank = selectedNozzle ? data.tanks.find(t => t.id === selectedNozzle.tankId) : null;
   const currentPrice = selectedTank?.salePrice || 0;
-  const total = saleForm.quantity * currentPrice;
+  const currentCost = selectedTank?.averageCost || 0;
+  const total = (saleForm.quantity || 0) * currentPrice;
 
   const handleSale = (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
 
     if (!saleForm.nozzleId || !saleForm.customerId || saleForm.quantity <= 0 || !currentStation) {
-      setError("Please select a nozzle and enter a valid quantity.");
+      setError("Selection incomplete. Verify nozzle and quantity.");
       return;
     }
 
-    if (!selectedTank || selectedTank.currentVolume < saleForm.quantity) {
-      setError(`Stock Error: Insufficient volume in ${selectedTank?.name || 'reservoir'}.`);
+    if (!selectedTank || ((selectedTank.currentVolume || 0) + (editingSale?.quantity || 0)) < saleForm.quantity) {
+      setError(`Stock Issue: Only ${((selectedTank?.currentVolume || 0) + (editingSale?.quantity || 0)).toFixed(1)}L available.`);
       return;
     }
-
-    const sale: Sale = {
-      id: Date.now().toString(),
-      date: new Date().toISOString(),
-      stationId: currentStation.id,
-      nozzleId: saleForm.nozzleId,
-      customerId: saleForm.customerId,
-      quantity: saleForm.quantity,
-      price: currentPrice,
-      total: total,
-    };
 
     setData(prev => {
-      const updatedTanks = prev.tanks.map(t => 
-        t.id === selectedTank.id ? { ...t, currentVolume: t.currentVolume - saleForm.quantity } : t
+      let updatedTanks = [...prev.tanks];
+      let updatedAccounts = [...prev.accounts];
+      let updatedSales = [...prev.sales];
+      let updatedLedger = [...prev.ledger];
+
+      if (editingSale) {
+        const oldNozzle = prev.nozzles.find(n => n.id === editingSale.nozzleId);
+        const oldTank = oldNozzle ? prev.tanks.find(t => t.id === oldNozzle.tankId) : null;
+        
+        updatedTanks = updatedTanks.map(t => 
+          t.id === oldTank?.id ? { ...t, currentVolume: (t.currentVolume || 0) + (editingSale.quantity || 0) } : t
+        );
+        updatedAccounts = updatedAccounts.map(a => 
+          a.id === editingSale.customerId ? { ...a, balance: (a.balance || 0) - (editingSale.total || 0) } : a
+        );
+        updatedLedger = updatedLedger.filter(l => l.id !== 'l-' + editingSale.id);
+        updatedSales = updatedSales.filter(s => s.id !== editingSale.id);
+      }
+
+      const saleId = editingSale ? editingSale.id : Date.now().toString();
+      const saleDate = editingSale ? editingSale.date : new Date().toISOString();
+
+      const newSale: Sale = {
+        id: saleId,
+        date: saleDate,
+        stationId: currentStation.id,
+        nozzleId: saleForm.nozzleId,
+        customerId: saleForm.customerId,
+        quantity: saleForm.quantity,
+        price: currentPrice,
+        total: total,
+        costAtSale: currentCost
+      };
+
+      updatedTanks = updatedTanks.map(t => 
+        t.id === selectedTank.id ? { ...t, currentVolume: (t.currentVolume || 0) - saleForm.quantity } : t
       );
       
       const newLedgerEntry: Transaction = {
-        id: Date.now().toString() + '-l',
-        date: sale.date,
-        accountId: sale.customerId,
-        amount: sale.total,
+        id: 'l-' + newSale.id,
+        date: newSale.date,
+        accountId: newSale.customerId,
+        amount: newSale.total,
         type: 'Debit',
-        description: `Sale: ${sale.quantity}L ${selectedTank.fuelType} via ${selectedNozzle.name}`,
+        description: `Sale: ${newSale.quantity}L ${selectedTank.fuelType}`,
         source: 'System'
       };
 
-      const updatedAccounts = prev.accounts.map(a => 
-        a.id === sale.customerId ? { ...a, balance: a.balance + sale.total } : a
+      updatedAccounts = updatedAccounts.map(a => 
+        a.id === newSale.customerId ? { ...a, balance: (a.balance || 0) + newSale.total } : a
       );
 
       return {
         ...prev,
         tanks: updatedTanks,
-        sales: [sale, ...prev.sales],
+        sales: [newSale, ...updatedSales],
         accounts: updatedAccounts,
-        ledger: [newLedgerEntry, ...prev.ledger],
+        ledger: [newLedgerEntry, ...updatedLedger],
       };
     });
 
-    setLastSuccess(`Success! ${saleForm.quantity}L Dispatched`);
+    setLastSuccess(editingSale ? `Updated: ${saleForm.quantity}L` : `Processed: ${saleForm.quantity}L`);
     setSaleForm({ ...saleForm, quantity: 0 });
-    setTimeout(() => setLastSuccess(null), 3000);
+    setEditingSale(null);
+    setTimeout(() => setLastSuccess(null), 4000);
+  };
+
+  const deleteSale = (id: string) => {
+    if (!confirm('Reverse this transaction? Volume will be returned and accounts adjusted.')) return;
+
+    setData(prev => {
+      const saleToRemove = prev.sales.find(s => s.id === id);
+      if (!saleToRemove) return prev;
+
+      const nozzle = prev.nozzles.find(n => n.id === saleToRemove.nozzleId);
+      const tank = nozzle ? prev.tanks.find(t => t.id === nozzle.tankId) : null;
+      
+      return {
+        ...prev,
+        sales: prev.sales.filter(s => s.id !== id),
+        tanks: prev.tanks.map(t => t.id === tank?.id ? { ...t, currentVolume: (t.currentVolume || 0) + (saleToRemove.quantity || 0) } : t),
+        accounts: prev.accounts.map(a => a.id === saleToRemove.customerId ? { ...a, balance: (a.balance || 0) - (saleToRemove.total || 0) } : a),
+        ledger: prev.ledger.filter(l => l.id !== 'l-' + id)
+      };
+    });
+  };
+
+  const startEdit = (sale: Sale) => {
+    setEditingSale(sale);
+    setSaleForm({
+      nozzleId: sale.nozzleId,
+      customerId: sale.customerId,
+      quantity: sale.quantity
+    });
+    window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
   const stationSales = useMemo(() => 
-    data.sales.filter(s => s.stationId === currentStation?.id),
+    (data.sales || []).filter(s => s.stationId === currentStation?.id),
   [data.sales, currentStation]);
 
   return (
     <div className="grid grid-cols-1 lg:grid-cols-3 gap-8 md:gap-10">
       <div className="lg:col-span-1">
-        <div className="bg-white p-6 md:p-8 rounded-[2rem] md:rounded-[2.5rem] shadow-xl border border-slate-100 lg:sticky lg:top-32">
-          <div className="flex items-center justify-between mb-6 md:mb-8">
-            <h2 className="text-lg md:text-2xl font-black flex items-center gap-3 text-slate-800">
-              <Zap className="text-indigo-600 size-5 md:size-6" /> {currentStation?.code} POS
+        <div className={`bg-white p-6 md:p-8 rounded-[2rem] shadow-2xl border-2 transition-all ${editingSale ? 'border-amber-400' : 'border-indigo-100'} lg:sticky lg:top-32`}>
+          <div className="flex items-center justify-between mb-6">
+            <h2 className={`text-xl font-black flex items-center gap-3 ${editingSale ? 'text-amber-600' : 'text-slate-800'}`}>
+              {editingSale ? <Edit2 /> : <Zap className="text-indigo-600" />} 
+              {editingSale ? 'Edit Record' : 'Sales Terminal'}
             </h2>
-            {lastSuccess && (
-              <div className="flex items-center gap-1 text-emerald-600 text-[10px] md:text-xs font-bold animate-bounce truncate ml-2">
-                <CheckCircle2 size={14} /> {lastSuccess}
-              </div>
+            {editingSale && (
+              <button onClick={() => { setEditingSale(null); setSaleForm({...saleForm, quantity: 0}); }} className="p-2 bg-red-50 text-red-600 rounded-lg text-[10px] font-black uppercase">Cancel</button>
             )}
           </div>
           
-          <form onSubmit={handleSale} className="space-y-4 md:space-y-6">
-            {error && (
-              <div className="bg-red-50 border border-red-100 p-3 rounded-xl flex items-start gap-2 animate-in fade-in">
-                <AlertTriangle className="text-red-500 shrink-0 mt-0.5" size={16} />
-                <p className="text-[10px] md:text-xs font-bold text-red-600 leading-tight">{error}</p>
-              </div>
-            )}
-
-            <div className="space-y-2">
-              <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest block px-1">Source Nozzle</label>
-              <select required className="w-full p-3 md:p-4 bg-slate-50 border border-slate-100 rounded-xl md:rounded-2xl outline-none focus:ring-4 focus:ring-indigo-50 text-slate-800 font-bold text-sm"
-                value={saleForm.nozzleId} onChange={e => { setSaleForm({...saleForm, nozzleId: e.target.value}); setError(null); }}>
+          <form onSubmit={handleSale} className="space-y-4">
+            {error && <div className="bg-red-50 border border-red-200 p-3 rounded-xl text-[10px] font-bold text-red-700">{error}</div>}
+            <div>
+              <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest block mb-1">Source Nozzle</label>
+              <select required className="w-full p-4 bg-slate-50 border border-slate-100 rounded-2xl outline-none font-bold" value={saleForm.nozzleId} onChange={e => setSaleForm({...saleForm, nozzleId: e.target.value})}>
                 <option value="">Select Nozzle...</option>
                 {stationNozzles.map(n => {
                   const t = data.tanks.find(tank => tank.id === n.tankId);
-                  return <option key={n.id} value={n.id}>{n.name} • {t?.fuelType} ({t?.currentVolume.toLocaleString()}L)</option>;
+                  return <option key={n.id} value={n.id}>{n.name} ({t?.fuelType})</option>;
                 })}
               </select>
             </div>
-
-            <div className="space-y-2">
-              <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest block px-1">Customer / Ledger</label>
-              <select required className="w-full p-3 md:p-4 bg-slate-50 border border-slate-100 rounded-xl md:rounded-2xl outline-none focus:ring-4 focus:ring-indigo-50 text-slate-800 font-bold text-sm"
-                value={saleForm.customerId} onChange={e => { setSaleForm({...saleForm, customerId: e.target.value}); setError(null); }}>
+            <div>
+              <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest block mb-1">Customer Account</label>
+              <select required className="w-full p-4 bg-slate-50 border border-slate-100 rounded-2xl outline-none font-bold" value={saleForm.customerId} onChange={e => setSaleForm({...saleForm, customerId: e.target.value})}>
                 {data.accounts.filter(a => a.type === 'Customer').map(a => <option key={a.id} value={a.id}>{a.name}</option>)}
               </select>
             </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <div className="space-y-2">
-                <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest block px-1">Quantity (L)</label>
-                <input required type="number" min="0" step="0.01" className="w-full p-3 md:p-4 bg-slate-50 border border-slate-100 rounded-xl md:rounded-2xl outline-none focus:ring-4 focus:ring-indigo-50 font-black text-lg md:text-xl text-slate-800"
-                  value={saleForm.quantity} onChange={e => { setSaleForm({...saleForm, quantity: Number(e.target.value)}); setError(null); }} />
+            <div className="grid grid-cols-2 gap-4">
+              <div>
+                <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest block mb-1">Qty (L)</label>
+                <input required type="number" step="0.01" className="w-full p-4 bg-slate-50 border border-slate-100 rounded-2xl outline-none font-black text-xl" value={saleForm.quantity} onChange={e => setSaleForm({...saleForm, quantity: Number(e.target.value)})} />
               </div>
-              <div className="space-y-2">
-                <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest block px-1">Rate / L</label>
-                <div className="p-3 md:p-4 bg-slate-100 border border-slate-100 rounded-xl md:rounded-2xl text-slate-400 font-black text-lg md:text-xl flex items-center justify-center">
-                  {currentPrice}
-                </div>
+              <div>
+                <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest block mb-1">Price/L</label>
+                <div className="p-4 bg-slate-100 rounded-2xl text-slate-600 font-black text-xl text-center">{currentPrice}</div>
               </div>
             </div>
-
-            <div className="p-4 md:p-6 bg-indigo-50 rounded-[1.5rem] md:rounded-[2rem] border border-indigo-100 shadow-inner">
-              <div className="flex flex-col sm:flex-row justify-between sm:items-center gap-2">
-                <span className="text-indigo-600 font-black uppercase text-[10px] md:text-xs tracking-wider">Net Payable</span>
-                <span className="text-2xl md:text-3xl font-black text-indigo-700 tracking-tighter">Rs. {total.toLocaleString()}</span>
+            <div className={`p-4 rounded-2xl border ${editingSale ? 'bg-amber-50 border-amber-200' : 'bg-indigo-50 border-indigo-200'}`}>
+              <div className="flex justify-between items-center">
+                <span className="text-[10px] font-black uppercase text-indigo-600">Total Due</span>
+                <span className="text-2xl font-black text-indigo-700">Rs. {total.toLocaleString()}</span>
               </div>
             </div>
-
-            <button type="submit" className="w-full py-4 md:py-5 fuel-gradient hover:shadow-2xl active:scale-95 text-white rounded-xl md:rounded-2xl font-black text-base md:text-lg transition-all shadow-lg shadow-indigo-100">
-              Finalize Dispatch
+            <button type="submit" className={`w-full py-5 text-white rounded-2xl font-black uppercase tracking-widest shadow-xl ${editingSale ? 'bg-amber-600' : 'fuel-gradient'}`}>
+              {editingSale ? 'Confirm Edit' : 'Log Transaction'}
             </button>
           </form>
         </div>
       </div>
 
-      <div className="lg:col-span-2 space-y-4 md:space-y-6">
-        <div className="flex flex-col sm:flex-row justify-between sm:items-center gap-4 px-2">
-          <h2 className="text-lg md:text-2xl font-black flex items-center gap-2 text-slate-800">
-            <ShoppingCart className="text-slate-400" size={20} /> Sales Log
+      <div className="lg:col-span-2 space-y-6">
+        <div className="flex justify-between items-center px-2">
+          <h2 className="text-xl font-black text-slate-800 flex items-center gap-2">
+            <ShoppingCart className="text-slate-400" /> Recent History
           </h2>
-          <button onClick={() => storageService.exportToCSV(stationSales, `${currentStation?.code}_sales`)} className="flex items-center justify-center gap-2 bg-white px-4 py-2 md:px-5 md:py-2.5 rounded-xl md:rounded-2xl text-[10px] md:text-sm font-black text-slate-600 hover:text-indigo-600 shadow-sm border border-slate-100 transition-all">
-            <Download size={16} /> Export
+          <button onClick={() => storageService.exportToCSV(stationSales, `${currentStation?.code}_sales`)} className="bg-white px-4 py-2 rounded-xl text-[10px] font-black text-slate-600 shadow-sm border border-slate-100 flex items-center gap-2">
+            <Download size={14} /> Export CSV
           </button>
         </div>
-        
-        <div className="bg-white rounded-[2rem] md:rounded-[2.5rem] border border-slate-100 overflow-x-auto shadow-sm no-scrollbar">
+        <div className="bg-white rounded-[2rem] border border-slate-100 overflow-x-auto shadow-sm">
           <table className="w-full text-left min-w-[500px]">
             <thead>
               <tr className="bg-slate-50 border-b border-slate-100 text-slate-400 text-[10px] uppercase font-black tracking-widest">
-                <th className="px-6 md:px-8 py-4 md:py-5 text-center">Ref</th>
-                <th className="px-6 md:px-8 py-4 md:py-5">Partner</th>
-                <th className="px-6 md:px-8 py-4 md:py-5 text-right">Volume</th>
-                <th className="px-6 md:px-8 py-4 md:py-5 text-right">Value</th>
+                <th className="px-6 py-5">Entity / Time</th>
+                <th className="px-6 py-5 text-right">Volume</th>
+                <th className="px-6 py-5 text-right">Amount</th>
+                <th className="px-6 py-5 text-center">Actions</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-50 font-medium">
+            <tbody className="divide-y divide-slate-50">
               {stationSales.slice(0, 15).map(sale => {
                 const customer = data.accounts.find(a => a.id === sale.customerId);
                 return (
-                  <tr key={sale.id} className="text-[12px] md:text-sm hover:bg-slate-50/50 transition-colors">
-                    <td className="px-6 md:px-8 py-4 md:py-5 text-center text-slate-300 font-mono text-[10px]">#{sale.id.slice(-5)}</td>
-                    <td className="px-6 md:px-8 py-4 md:py-5">
-                      <p className="font-black text-slate-800 truncate max-w-[120px] md:max-w-none">{customer?.name}</p>
-                      <p className="text-[9px] md:text-[10px] text-slate-400">{new Date(sale.date).toLocaleDateString()}</p>
+                  <tr key={sale.id} className="text-sm hover:bg-slate-50/50 transition-colors">
+                    <td className="px-6 py-5">
+                      <p className="font-black text-slate-800">{customer?.name || 'Walk-in'}</p>
+                      <p className="text-[10px] text-slate-400 font-bold uppercase">{new Date(sale.date).toLocaleString()}</p>
                     </td>
-                    <td className="px-6 md:px-8 py-4 md:py-5 text-right">
-                       <span className="bg-slate-100 px-2 md:px-3 py-1 rounded-full text-[10px] md:text-xs font-black text-slate-600">{sale.quantity.toFixed(1)} L</span>
+                    <td className="px-6 py-5 text-right font-bold text-slate-600">{sale.quantity.toFixed(1)} L</td>
+                    <td className="px-6 py-5 text-right font-black text-indigo-600">Rs. {sale.total.toLocaleString()}</td>
+                    <td className="px-6 py-5 text-center">
+                       <div className="flex items-center justify-center gap-2">
+                         <button onClick={() => startEdit(sale)} className="p-2 text-indigo-600 hover:bg-indigo-50 rounded-lg"><Edit2 size={16} /></button>
+                         <button onClick={() => deleteSale(sale.id)} className="p-2 text-red-600 hover:bg-red-50 rounded-lg"><Trash2 size={16} /></button>
+                       </div>
                     </td>
-                    <td className="px-6 md:px-8 py-4 md:py-5 text-right font-black text-indigo-600 md:text-lg">Rs. {sale.total.toLocaleString()}</td>
                   </tr>
                 );
               })}
-              {stationSales.length === 0 && (
-                <tr>
-                  <td colSpan={4} className="px-8 py-16 md:py-20 text-center text-slate-300 italic font-bold">No station transactions found.</td>
-                </tr>
-              )}
             </tbody>
           </table>
         </div>

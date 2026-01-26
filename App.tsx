@@ -30,9 +30,7 @@ const AppContent: React.FC = () => {
   const [activeView, setActiveView] = useState<'dashboard' | 'inventory' | 'sales' | 'accounts' | 'purchases' | 'stations' | 'users' | 'profile' | 'transfers' | 'reports'>('dashboard');
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
   
-  // Start with 'midnight' (Slate) as requested
   const [themeId, setThemeId] = useState(localStorage.getItem('fuel_theme') || 'midnight');
-  
   const [authForm, setAuthForm] = useState({ username: 'admin', password: 'admin' });
   
   const [currentStationId, setCurrentStationId] = useState<string>(() => {
@@ -155,7 +153,6 @@ const AppContent: React.FC = () => {
 
   return (
     <div className="flex min-h-screen bg-slate-50">
-      {/* Mobile Sidebar Overlay */}
       {isSidebarOpen && (
         <div 
           className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-[60] lg:hidden"
@@ -163,7 +160,6 @@ const AppContent: React.FC = () => {
         />
       )}
 
-      {/* Sidebar */}
       <aside className={`
         fixed inset-y-0 left-0 z-[70] w-72 md:w-80 sidebar-theme flex flex-col p-6 shadow-2xl border-r border-white/5 border-l-[10px] theme-border transition-transform duration-300 ease-in-out
         ${isSidebarOpen ? 'translate-x-0' : '-translate-x-full'}
@@ -219,7 +215,6 @@ const AppContent: React.FC = () => {
         </div>
       </aside>
 
-      {/* Main Content */}
       <main className="flex-1 min-h-screen bg-slate-50/50 lg:ml-80 transition-all duration-300">
         <header className="px-4 md:px-10 py-4 md:py-8 flex justify-between items-center bg-white/50 backdrop-blur-md sticky top-0 z-40 border-b border-slate-100">
           <div className="flex items-center gap-3">
@@ -242,10 +237,9 @@ const AppContent: React.FC = () => {
           <div className="flex items-center gap-2 md:gap-3">
              <button 
                 onClick={handleGlobalExport}
-                className="flex items-center gap-2 px-3 md:px-6 py-2 md:py-3 bg-slate-900 text-white rounded-xl md:rounded-2xl font-black text-[10px] md:text-xs uppercase tracking-widest shadow-xl hover:scale-[1.02] active:scale-95 transition-all group"
+                className="flex items-center gap-2 px-3 md:px-5 py-2 md:py-3 bg-slate-900 text-white rounded-xl md:rounded-2xl font-black text-[10px] md:text-xs uppercase tracking-widest shadow-xl hover:scale-[1.02] active:scale-95 transition-all group"
                 title="Download Master CSV Backup"
              >
-               {/* Fixed: Removed non-standard responsive class md:size-16 from className */}
                <Database size={16} className="group-hover:rotate-12 transition-transform" />
                <span className="hidden sm:inline">Export</span>
              </button>
@@ -255,12 +249,10 @@ const AppContent: React.FC = () => {
                 className="flex items-center justify-center w-10 h-10 md:w-12 md:h-12 bg-white rounded-xl md:rounded-2xl theme-text shadow-sm border border-slate-100 hover:scale-110 active:scale-95 transition-all group"
                 title={`Theme: ${THEMES.find(t => t.id === themeId)?.name}`}
              >
-               {/* Fixed: Removed non-standard responsive class md:size-20 from className */}
                <Palette size={20} className="group-hover:rotate-45 transition-transform" />
              </button>
              
              <div className="flex bg-slate-100 p-1 rounded-xl md:p-1.5 md:rounded-2xl">
-               {/* Fixed: Removed invalid responsive prop md:size and updated size */}
                <button onClick={() => setActiveView('profile')} className="p-1.5 md:p-2 text-slate-400 hover:theme-text hover:bg-white rounded-lg md:rounded-xl transition-all shadow-sm"><UserCircle size={18} /></button>
                <button className="hidden sm:block p-2 text-slate-400 hover:theme-text hover:bg-white rounded-xl transition-all shadow-sm"><Bell size={18} /></button>
                <button className="hidden sm:block p-2 text-slate-400 hover:theme-text hover:bg-white rounded-xl transition-all shadow-sm"><Settings size={18} /></button>

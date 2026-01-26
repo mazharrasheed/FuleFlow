@@ -8,9 +8,9 @@ export const INITIAL_DATA: AppData = {
     { id: 's-002', name: 'Highway Express', location: 'Exit 45 North', code: 'HWE-02' }
   ],
   tanks: [
-    { id: 't1', stationId: 's-001', name: 'City Petrol T1', fuelType: 'Petrol', capacity: 20000, currentVolume: 15000, salePrice: 280 },
-    { id: 't2', stationId: 's-001', name: 'City Diesel T2', fuelType: 'Diesel', capacity: 15000, currentVolume: 10000, salePrice: 290 },
-    { id: 't3', stationId: 's-002', name: 'HW Petrol T1', fuelType: 'Petrol', capacity: 30000, currentVolume: 22000, salePrice: 285 },
+    { id: 't1', stationId: 's-001', name: 'City Petrol T1', fuelType: 'Petrol', capacity: 20000, currentVolume: 0, salePrice: 280, averageCost: 0 },
+    { id: 't2', stationId: 's-001', name: 'City Diesel T2', fuelType: 'Diesel', capacity: 15000, currentVolume: 0, salePrice: 290, averageCost: 0 },
+    { id: 't3', stationId: 's-002', name: 'HW Petrol T1', fuelType: 'Petrol', capacity: 30000, currentVolume: 0, salePrice: 285, averageCost: 0 },
   ],
   nozzles: [
     { id: 'n1', name: 'P-Nozzle 1', tankId: 't1' },

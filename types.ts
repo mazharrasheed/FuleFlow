@@ -30,6 +30,7 @@ export interface Tank {
   capacity: number;
   currentVolume: number;
   salePrice: number;
+  averageCost: number; // New field for profit calculation
 }
 
 export interface Nozzle {
@@ -76,6 +77,7 @@ export interface Sale {
   quantity: number;
   price: number;
   total: number;
+  costAtSale: number; // New field for profit calculation
 }
 
 export interface Transfer {
